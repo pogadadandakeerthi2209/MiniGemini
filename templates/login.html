@@ -1,0 +1,69 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login | MiniGemini</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="auth-page">
+
+    <main class="auth-card">
+
+        <div class="brand-mark">✦</div>
+
+        <h1>Welcome back</h1>
+        <p class="muted">Log in to continue to MiniGemini.</p>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}
+                <div class="flash {{ category }}">
+                    {{ message }}
+                </div>
+            {% endfor %}
+        {% endwith %}
+
+        <form method="POST">
+
+            <input type="hidden"
+                   name="csrf_token"
+                   value="{{ csrf_token() }}">
+
+            <label>Username or email</label>
+
+            <input
+                name="identity"
+                type="text"
+                required
+                maxlength="254"
+                autocomplete="username"
+                placeholder="Enter username or email"
+            >
+
+            <label>Password</label>
+
+            <input
+                name="password"
+                type="password"
+                required
+                autocomplete="current-password"
+                placeholder="Enter password"
+            >
+
+            <button class="primary full" type="submit">
+                Log in
+            </button>
+
+        </form>
+
+        <p class="auth-switch">
+            Don't have an account?
+            <a href="{{ url_for('signup') }}">Create account</a>
+        </p>
+
+    </main>
+
+</body>
+</html>

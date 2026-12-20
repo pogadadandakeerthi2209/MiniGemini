@@ -1,0 +1,201 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+
+    <title>MiniGemini</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.6/dist/purify.min.js"></script>
+</head>
+
+<body class="app-page">
+
+    <!-- SIDEBAR -->
+
+    <aside class="sidebar">
+
+        <div class="brand">
+            <span class="brand-mark small">✦</span>
+            <span>MiniGemini</span>
+        </div>
+
+        <button id="newChatBtn" class="new-chat">
+            ＋ New Chat
+        </button>
+
+        <input
+            id="searchChats"
+            class="search"
+            placeholder="Search chats..."
+            aria-label="Search chats"
+        >
+
+        <div class="section-label">
+            RECENT CHATS
+        </div>
+
+        <div id="historyList" class="history-list"></div>
+
+        <!-- USER ACCOUNT -->
+
+        <div class="sidebar-bottom">
+
+            <div class="user-info">
+
+                <span class="avatar">
+                    {{ user.username[0]|upper }}
+                </span>
+
+                <span>{{ user.username }}</span>
+
+            </div>
+
+            <form method="POST"
+                  action="{{ url_for('logout') }}">
+
+                <input
+                    type="hidden"
+                    name="csrf_token"
+                    value="{{ csrf_token() }}"
+                >
+
+                <button class="logout-btn" type="submit">
+                    Log out
+                </button>
+
+            </form>
+
+        </div>
+
+    </aside>
+
+
+    <!-- MAIN CHAT -->
+
+    <main class="main">
+
+        <header class="topbar">
+
+            <div>
+
+                <span class="mobile-brand">
+                    ✦ MiniGemini
+                </span>
+
+                <span class="model-label">
+                    Local AI · Qwen 2.5 1.5B
+                </span>
+
+            </div>
+
+            <button id="exportBtn" class="ghost-btn">
+                Export chat
+            </button>
+
+        </header>
+
+
+        <!-- CHAT AREA -->
+
+        <section id="chatBox" class="chat-box">
+
+            <div id="welcome" class="welcome">
+
+                <div class="welcome-icon">✦</div>
+
+                <h1>How can I help you today?</h1>
+
+                <p>
+                    Ask questions, learn something new,
+                    or work on a project.
+                </p>
+
+                <div class="suggestions">
+
+                    <button class="suggestion">
+                        Explain Python in simple words
+                    </button>
+
+                    <button class="suggestion">
+                        Give me a Java programming example
+                    </button>
+
+                    <button class="suggestion">
+                        Help me plan a college project
+                    </button>
+
+                    <button class="suggestion">
+                        Explain a topic step by step
+                    </button>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- MESSAGE INPUT -->
+
+        <section class="composer-wrap">
+
+            <div class="composer">
+
+                <textarea
+                    id="userInput"
+                    rows="1"
+                    placeholder="Message MiniGemini..."
+                    maxlength="4000"
+                ></textarea>
+
+                <div class="composer-actions">
+
+                    <span class="hint">
+                        Enter to send · Shift + Enter for new line
+                    </span>
+
+                    <div>
+
+                        <button
+                            id="stopBtn"
+                            class="ghost-btn"
+                            hidden
+                        >
+                            Stop
+                        </button>
+
+                        <button
+                            id="sendBtn"
+                            class="primary send-btn"
+                        >
+                            Send ↑
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <p class="disclaimer">
+                MiniGemini runs locally using Ollama.
+                Check important information independently.
+            </p>
+
+        </section>
+
+    </main>
+
+    <script src="{{ url_for('static', filename='script.js') }}"></script>
+
+</body>
+</html>

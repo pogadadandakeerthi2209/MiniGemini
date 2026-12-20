@@ -827,15 +827,26 @@ def chat():
                 "error": "The AI service took too long to respond."
             }) + "\n"
 
-        except requests.exceptions.HTTPError:
+        except requests.exceptions.HTTPError as e:
 
-            app.logger.exception("AI provider HTTP error")
+            status_code = (
+                e.response.status_code
+                if e.response is not None else "Unknown"
+            )
+
+            error_details = (
+                e.response.text[:2000]
+                if e.response is not None else str(e)
+            )
+
+            app.logger.error(
+                "AI PROVIDER HTTP ERROR | Status: %s | Details: %s",
+                status_code,
+                error_details
+            )
 
             yield json.dumps({
-                "error": (
-                    "The AI service returned an error. "
-                    "Check your API key, model and API limits."
-                )
+                "error": f"AI service error (HTTP {status_code}). Check Render logs."
             }) + "\n"
 
         except Exception:

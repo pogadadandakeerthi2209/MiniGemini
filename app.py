@@ -23,6 +23,8 @@ from functools import wraps
 from database import create_tables, get_db_connection
 
 
+# ---------------- FLASK CONFIGURATION ----------------
+
 app = Flask(__name__)
 
 app.config["SECRET_KEY"] = (
@@ -36,8 +38,32 @@ app.config["WTF_CSRF_TIME_LIMIT"] = None
 
 csrf = CSRFProtect(app)
 
+
+# ---------------- AI PROVIDER SETTINGS ----------------
+
+# Local AI: Ollama + Qwen
 OLLAMA_URL = "http://localhost:11434/api/chat"
 DEFAULT_MODEL = "qwen2.5:1.5b"
+
+# Provider selection
+AI_PROVIDER = os.environ.get(
+    "AI_PROVIDER", "ollama"
+).lower()
+
+# Online AI: Gemini
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+
+GEMINI_MODEL = os.environ.get(
+    "GEMINI_MODEL", "gemini-2.5-flash"
+)
+
+GEMINI_URL = (
+    "https://generativelanguage.googleapis.com/v1beta/"
+    f"models/{GEMINI_MODEL}:streamGenerateContent?alt=sse"
+)
+
+
+# ---------------- SYSTEM PROMPT ----------------
 
 SYSTEM_PROMPT = """
 You are MiniGemini, an intelligent and reliable AI assistant.
@@ -59,8 +85,13 @@ STUDENT SUPPORT:
 - Help with programming, mathematics and engineering.
 """
 
+
+# ---------------- DATABASE ----------------
+
 create_tables()
 
+
+# ---------------- LOGIN REQUIRED ----------------
 
 def login_required(view):
 
@@ -81,6 +112,8 @@ def login_required(view):
     return wrapped
 
 
+# ---------------- CURRENT USER ----------------
+
 def current_user():
 
     if "user_id" not in session:
@@ -98,17 +131,22 @@ def current_user():
         ).fetchone()
 
 
+# ---------------- SECURITY HEADERS ----------------
+
 @app.after_request
 def security_headers(response):
 
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
+
     response.headers["Referrer-Policy"] = (
         "strict-origin-when-cross-origin"
     )
 
     return response
 
+
+# ---------------- HOME ----------------
 
 @app.route("/")
 def home():
@@ -199,6 +237,7 @@ def signup():
                     conn.commit()
 
                 session.clear()
+
                 session["user_id"] = user_id
                 session["username"] = username
                 session.permanent = True
@@ -457,6 +496,8 @@ def chat():
             "error": "Message is too long."
         }), 400
 
+    # -------- DATABASE AND CHAT HISTORY --------
+
     with get_db_connection() as conn:
 
         if chat_id is None:
@@ -533,6 +574,8 @@ def chat():
 
         conn.commit()
 
+    # -------- PREPARE AI MESSAGES --------
+
     messages = [
         {
             "role": "system",
@@ -553,52 +596,179 @@ def chat():
         "content": message
     })
 
+    # -------- STREAM AI RESPONSE --------
+
     def generate():
 
         assistant_text = ""
 
         try:
 
-            with requests.post(
-                OLLAMA_URL,
-                json={
-                    "model": DEFAULT_MODEL,
-                    "messages": messages,
-                    "stream": True,
-                    "keep_alive": "5m",
-                    "options": {
-                        "temperature": 0.5,
-                        "num_ctx": 2048,
-                        "num_predict": 800
-                    }
-                },
-                stream=True,
-                timeout=(10, 180)
-            ) as response:
+            # ==================================
+            # GEMINI ONLINE MODE
+            # ==================================
 
-                response.raise_for_status()
+            if AI_PROVIDER == "gemini":
 
-                for line in response.iter_lines():
+                if not GEMINI_API_KEY:
 
-                    if not line:
+                    yield json.dumps({
+                        "error": "Gemini API key is not configured."
+                    }) + "\n"
+
+                    return
+
+                gemini_contents = []
+
+                for item in messages:
+
+                    if item["role"] == "system":
                         continue
 
-                    item = json.loads(line)
+                    role = (
+                        "model"
+                        if item["role"] == "assistant"
+                        else "user"
+                    )
 
-                    token = item.get(
-                        "message", {}
-                    ).get("content", "")
+                    gemini_contents.append({
+                        "role": role,
+                        "parts": [{
+                            "text": item["content"]
+                        }]
+                    })
 
-                    if token:
+                payload = {
+                    "systemInstruction": {
+                        "parts": [{
+                            "text": SYSTEM_PROMPT
+                        }]
+                    },
+                    "contents": gemini_contents,
+                    "generationConfig": {
+                        "temperature": 0.5,
+                        "maxOutputTokens": 800
+                    }
+                }
 
-                        assistant_text += token
+                with requests.post(
+                    GEMINI_URL,
+                    headers={
+                        "x-goog-api-key": GEMINI_API_KEY,
+                        "Content-Type": "application/json"
+                    },
+                    json=payload,
+                    stream=True,
+                    timeout=(15, 180)
+                ) as response:
 
-                        yield json.dumps({
-                            "token": token
-                        }) + "\n"
+                    response.raise_for_status()
 
-                    if item.get("done"):
-                        break
+                    for line in response.iter_lines():
+
+                        if not line:
+                            continue
+
+                        if isinstance(line, bytes):
+                            line = line.decode("utf-8")
+
+                        if not line.startswith("data:"):
+                            continue
+
+                        raw_data = line[5:].strip()
+
+                        if not raw_data:
+                            continue
+
+                        item = json.loads(raw_data)
+
+                        candidates = item.get(
+                            "candidates", []
+                        )
+
+                        if not candidates:
+                            continue
+
+                        parts = (
+                            candidates[0]
+                            .get("content", {})
+                            .get("parts", [])
+                        )
+
+                        for part in parts:
+
+                            token = part.get("text", "")
+
+                            if token:
+
+                                assistant_text += token
+
+                                yield json.dumps({
+                                    "token": token
+                                }) + "\n"
+
+            # ==================================
+            # LOCAL OLLAMA MODE
+            # ==================================
+
+            elif AI_PROVIDER == "ollama":
+
+                with requests.post(
+                    OLLAMA_URL,
+                    json={
+                        "model": DEFAULT_MODEL,
+                        "messages": messages,
+                        "stream": True,
+                        "keep_alive": "5m",
+                        "options": {
+                            "temperature": 0.5,
+                            "num_ctx": 2048,
+                            "num_predict": 800
+                        }
+                    },
+                    stream=True,
+                    timeout=(10, 180)
+                ) as response:
+
+                    response.raise_for_status()
+
+                    for line in response.iter_lines():
+
+                        if not line:
+                            continue
+
+                        item = json.loads(line)
+
+                        token = item.get(
+                            "message", {}
+                        ).get("content", "")
+
+                        if token:
+
+                            assistant_text += token
+
+                            yield json.dumps({
+                                "token": token
+                            }) + "\n"
+
+                        if item.get("done"):
+                            break
+
+            # ==================================
+            # INVALID PROVIDER
+            # ==================================
+
+            else:
+
+                yield json.dumps({
+                    "error": "Invalid AI provider configuration."
+                }) + "\n"
+
+                return
+
+            # ==================================
+            # SAVE ASSISTANT RESPONSE
+            # ==================================
 
             if assistant_text:
 
@@ -629,22 +799,43 @@ def chat():
                 "chat_id": chat_id
             }) + "\n"
 
+        # -------- ERROR HANDLING --------
+
         except requests.exceptions.ConnectionError:
 
+            if AI_PROVIDER == "gemini":
+
+                error_message = (
+                    "Could not connect to Gemini. "
+                    "Check your internet connection."
+                )
+
+            else:
+
+                error_message = (
+                    "Ollama is not running. "
+                    "Start Ollama and try again."
+                )
+
             yield json.dumps({
-                "error": "Ollama is not running. Start Ollama and try again."
+                "error": error_message
             }) + "\n"
 
         except requests.exceptions.Timeout:
 
             yield json.dumps({
-                "error": "Ollama took too long to respond."
+                "error": "The AI service took too long to respond."
             }) + "\n"
 
         except requests.exceptions.HTTPError:
 
+            app.logger.exception("AI provider HTTP error")
+
             yield json.dumps({
-                "error": "Check that qwen2.5:1.5b is installed in Ollama."
+                "error": (
+                    "The AI service returned an error. "
+                    "Check your API key, model and API limits."
+                )
             }) + "\n"
 
         except Exception:
@@ -664,6 +855,8 @@ def chat():
         }
     )
 
+
+# ---------------- RUN APPLICATION ----------------
 
 if __name__ == "__main__":
 
